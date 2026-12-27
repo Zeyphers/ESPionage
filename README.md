@@ -91,6 +91,30 @@
 
 ## Installation
 
+> **Just want to flash it?** Grab a prebuilt `.bin` from the
+> [**Releases**](https://github.com/Zeyphers/ESPionage/releases) page and skip
+> the whole toolchain — see [Flash a prebuilt binary](#flash-a-prebuilt-binary)
+> below. To build from source instead, follow the steps starting at Step 1.
+
+### Flash a prebuilt binary
+
+Each release ships compiled firmware for the **ESP32-S3** (16MB flash, OPI PSRAM).
+
+1. Download `espionage-merged.bin` from the latest
+   [release](https://github.com/Zeyphers/ESPionage/releases).
+2. Flash it with either:
+   - **Web flasher (no install):** open
+     [esptool-js](https://espressif.github.io/esptool-js/) in Chrome/Edge,
+     connect the board's UART port, and write `espionage-merged.bin` at offset `0x0`.
+   - **Command line:**
+     ```
+     esptool.py --chip esp32s3 write_flash 0x0 espionage-merged.bin
+     ```
+3. Connect to WiFi **`ESPionage`** (password `espionage123`) and open
+   **`http://192.168.4.1`**.
+
+---
+
 ### Step 1 — Install Arduino IDE
 
 Download and install **[Arduino IDE 2](https://www.arduino.cc/en/software)** if you don't have it already.

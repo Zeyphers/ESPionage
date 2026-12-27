@@ -1,0 +1,106 @@
+name: Build firmware
+
+# Builds the ESP32-S3 firmware with arduino-cli and publishes the .bin files.
+#  • Push a tag like v1.0.0  -> builds and attaches the binaries to a GitHub Release.
+#  • Run manually (workflow_dispatch) -> builds and uploads the binaries as
+#    run artifacts, so the pipeline can be validated without cutting a release.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SKETCH_DIR: esp32_puck
+  # Same board config as flash.sh / the VS Code build task.
+  FQBN: esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi,USBMode=default,UploadSpeed=921600
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 board package
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls \
+            https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+
+      - name: Install libraries
+        run: |
+          # Allow installing the maintained Async libraries straight from git.
+          arduino-cli config set library.enable_unsafe_install true
+          arduino-cli lib install "ArduinoJson" "NimBLE-Arduino"
+          # ESP32Async 3.x forks — these are the versions the firmware builds against.
+          # (Do NOT install the registry "AsyncTCP" 1.1.4 — it conflicts with Async_TCP 3.x.)
+          arduino-cli lib install --git-url https://github.com/ESP32Async/AsyncTCP.git
+          arduino-cli lib install --git-url https://github.com/ESP32Async/ESPAsyncWebServer.git
+
+      - name: Compile
+        run: |
+          mkdir -p build out
+          arduino-cli compile \
+            --fqbn "$FQBN" \
+            --build-path "$PWD/build" \
+            "$SKETCH_DIR"
+
+      - name: Collect binaries
+        run: |
+          cp build/${SKETCH_DIR}.ino.bin            out/espionage-app.bin
+          cp build/${SKETCH_DIR}.ino.bootloader.bin out/espionage-bootloader.bin
+          cp build/${SKETCH_DIR}.ino.partitions.bin out/espionage-partitions.bin
+          # Single-file image (flash at offset 0x0 with esptool / a web flasher).
+          if [ -f build/${SKETCH_DIR}.ino.merged.bin ]; then
+            cp build/${SKETCH_DIR}.ino.merged.bin out/espionage-merged.bin
+          fi
+          ls -l out
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: espionage-firmware
+          path: out/*.bin
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.bin
+          generate_release_notes: true
+          body: |
+            Prebuilt ESPionage firmware for the **ESP32-S3** (16MB flash, OPI PSRAM).
+
+            ### Flash it (no toolchain needed)
+
+            **Easiest — web flasher:** open https://espressif.github.io/esptool-js/
+            in Chrome/Edge, connect the board's UART port, and flash
+            `espionage-merged.bin` at offset `0x0`.
+
+            **Command line (esptool):**
+            ```
+            esptool.py --chip esp32s3 write_flash 0x0 espionage-merged.bin
+            ```
+
+            Or flash the parts individually:
+            ```
+            esptool.py --chip esp32s3 write_flash \
+              0x0 espionage-bootloader.bin \
+              0x8000 espionage-partitions.bin \
+              0x10000 espionage-app.bin
+            ```
+
+            Then connect to WiFi `ESPionage` (password `espionage123`) and open
+            http://192.168.4.1
+
+            > For authorized security research and educational use only.
